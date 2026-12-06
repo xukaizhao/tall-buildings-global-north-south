@@ -1,0 +1,6 @@
+# Only code and repository documentation are tracked.
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/*.py
