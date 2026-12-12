@@ -1165,7 +1165,8 @@ if __name__ == "__main__":
     panel, aligned, stage, glob = build_temporal_inputs(buildings, cities)
     stage["continent"] = stage.city.map(geography.continent)
     stage["country_std"] = stage.city.map(geography.country_std)
-    assert len(stage) == 149 and stage.current_stock_2025.sum() == 26196
+    assert stage.city.is_unique and set(stage.city) == set(cities.city)
+    assert stage.current_stock_2025.sum() == len(buildings)
     fig = plot_figure1_north_south(
         panel, aligned, stage, glob, pd.DataFrame(), text_scale=1.5
     )

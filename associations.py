@@ -6,9 +6,11 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from input_paths import input_csv
+
 
 ROOT = Path(__file__).resolve().parent
-INPUT = ROOT / "inputs/City_year_panel_149_cities_1960_2024.csv"
+INPUT = ROOT / "inputs"
 OUT = ROOT / "results/associations"
 
 YCOLS = {
@@ -153,7 +155,8 @@ def min_points_for_span(step):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    raw = pd.read_csv(INPUT, encoding="utf-8-sig")
+    path = input_csv(INPUT, "city_year_panel.csv", "City_year_panel_*_cities_*.csv")
+    raw = pd.read_csv(path, encoding="utf-8-sig")
     expected_years = set(range(1960, 2025))
     if (
         raw.duplicated(["city", "year"]).any()

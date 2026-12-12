@@ -11,6 +11,8 @@ OUT = ROOT / "results"
 import numpy as np
 import pandas as pd
 
+from input_paths import input_csv
+
 N, S = "Global North", "Global South"
 
 NORRAG_NORTH = {
@@ -122,7 +124,7 @@ def build_norrag_imf_crosswalk(source: pd.DataFrame) -> pd.DataFrame:
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    cities = pd.read_csv(INPUT / "Global_group_city_audit_149.csv")
+    cities = pd.read_csv(input_csv(INPUT, "city_metadata.csv", "Global_group_city_audit_*.csv"))
     if "include_main_sample" in cities:
         cities = cities.loc[cities.include_main_sample.eq(True)]
     build_norrag_imf_crosswalk(cities).to_csv(OUT / "city_groups.csv", index=False)

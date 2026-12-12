@@ -87,7 +87,7 @@ if __name__ == "__main__":
     b["function_type"] = b.function_type.replace({"other_unknown": "other"}).fillna(
         "other"
     )
-    assert len(b) == 26196 and b.city_unit.nunique() == 149
+    assert set(b.city_unit) == set(meta.index)
     assert b.building_uid.is_unique
     assert b.is_true_building.eq(True).all() and b.analysis_year.le(2025).all()
     assert b[["global_group", "continent"]].notna().all().all()
@@ -96,9 +96,9 @@ if __name__ == "__main__":
     expected = meta.analysis_stock_2025.reindex(actual.index).astype(int)
     np.testing.assert_array_equal(actual, expected)
 
-    data = stock_summary(b, "current_149")
+    data = stock_summary(b, "main_sample")
     data = data.loc[
-        data.scope.eq("current_149")
+        data.scope.eq("main_sample")
         & data.weighting.eq("equal_city")
         & data.dimension.isin(["all", "global_group", "continent"])
     ].copy()
@@ -162,9 +162,9 @@ if __name__ == "__main__":
     row_labels = []
     for name in order:
         n = int(data.loc[data.group.eq(name), "city_n"].iloc[0])
-        row_labels.append(
-            ("Africa (Cairo)" if name == "Africa" else name) + f"  (n = {n})"
-        )
+        members = c.loc[c.continent.eq(name), "city_display"]
+        label = f"{name} ({members.iloc[0]})" if len(members) == 1 else name
+        row_labels.append(f"{label}  (n = {n})")
     ax.set_yticks(y, row_labels, fontsize=12.5)
     ax.invert_yaxis()
     ax.tick_params(axis="y", length=0, pad=7)

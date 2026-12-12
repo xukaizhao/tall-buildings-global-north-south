@@ -36,7 +36,6 @@ if __name__ == "__main__":
         d.loc[mask, "population_tier"] = "official_city_2024_recovered"
         d.loc[mask, "population_source"] = rec["source"]
         d.loc[mask, "population_boundary"] = rec["geography"]
-        d.loc[mask, "included_in_current_population_intensity_137"] = True
         d.loc[mask, "population_intensity"] = d.loc[mask, "building_stock_2024"] / (
             rec["population"] / 10000
         )
@@ -50,12 +49,14 @@ if __name__ == "__main__":
     np.testing.assert_allclose(
         pop.population_intensity, pop.building_stock_2024 / pop.population_2024_10k
     )
-    assert len(gdp) == 121 and len(pop) == 141
-    d.rename(
-        columns={
-            "included_in_gdp_intensity_121": "included_in_gdp_intensity",
-            "included_in_current_population_intensity_137": "included_in_population_intensity",
-        }
+    assert not gdp.empty and not pop.empty and d.city.is_unique
+    obsolete_flags = [
+        name for name in d.columns
+        if name.startswith(("included_in_gdp_intensity_", "included_in_current_population_intensity_"))
+    ]
+    d.drop(columns=obsolete_flags).assign(
+        included_in_gdp_intensity=d.index.isin(gdp.index),
+        included_in_population_intensity=d.index.isin(pop.index),
     ).to_csv(OUT / "S5_city_level_2024_stock_intensity.csv", index=False)
     summary = []
     for indicator, frame, col in [

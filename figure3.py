@@ -26,54 +26,8 @@ CITY_FILE = INPUT / "City_analysis_master.csv"
 BUILDING_FILE = INPUT / "Building_analysis_master.csv"
 SPATIAL_DIR = INPUT / "city_buildings"
 BASEMAP_CACHE = INPUT / "figure3_basemaps"
-NORTH_ORDER = [
-    "New York",
-    "Toronto",
-    "London",
-    "Tokyo",
-    "Los Angeles",
-    "Sydney",
-    "Hong Kong",
-    "Seoul",
-    "Paris",
-    "Singapore",
-]
-SOUTH_ORDER = [
-    "Istanbul",
-    "Kuala Lumpur",
-    "Beijing",
-    "Guangzhou",
-    "Dubai",
-    "Jakarta",
-    "Shanghai",
-    "São Paulo",
-    "Mumbai",
-    "Bangkok",
-]
-CITY_MAP_FILES = {
-    "New York": "投影-nyc1.shp",
-    "Toronto": "投影-toronto.shp",
-    "London": "投影-london.shp",
-    "Tokyo": "投影-tokyo.shp",
-    "Chicago": "投影-ccg1.shp",
-    "Sydney": "投影-sydney.shp",
-    "Hong Kong": "投影-hongkong.shp",
-    "Seoul": "投影-seoul.shp",
-    "Los Angeles": "投影-la.shp",
-    "Paris": "投影-paris.shp",
-    "Singapore": "投影-singapore.shp",
-    "Istanbul": "投影-istanbul.shp",
-    "Kuala Lumpur": "投影-kuala lumpur.shp",
-    "Beijing": "投影-beijing.shp",
-    "Guangzhou": None,
-    "Dubai": "投影-dubai.shp",
-    "Jakarta": "投影-jarkata1.shp",
-    "Shanghai": "投影-shanghai.shp",
-    "São Paulo": "投影-saopaulo.shp",
-    "Mumbai": "投影-mumbai.shp",
-    "Bangkok": "投影-bangkok.shp",
-    "Tianjin": "投影-tianjin.shp",
-}
+PANELS_FILE = INPUT / "figure3_panels.csv"
+MAP_STEM = "Figure3"
 PERIOD_COLORS = {
     "Before 1960": "#9F3D32",
     "1960–1969": "#BB4D40",
@@ -160,68 +114,11 @@ def parse_completion_year(value: object) -> float:
     return year if 1800 <= year <= 2025 else float("nan")
 
 
-def function_from_use(value: object, city: str) -> str:
-    if pd.isna(value):
-        return "Other/unknown"
-    text = clean(value).lower()
-    if not text or text in {"nan", "none", "unknown", "other"}:
-        return "Other/unknown"
-    if city in {"Beijing", "Tianjin", "Guangzhou"}:
-        if text.startswith("浣忓畢"):
-            return "Residential"
-        if text.startswith("鍏朵粬"):
-            return "Other/unknown"
-        if "浣忓畢" in text and any(k in text for k in ["鍏", "鍔", "鍟"]):
-            return "Mixed use"
-        return "Public"
-    if (
-        "mixed" in text
-        or "multi-use" in text
-        or "multi use" in text
-        or "mixed-use" in text
-    ):
-        return "Mixed use"
-    residential = "residential" in text or "apartment" in text or "condominium" in text
-    nonresidential_markers = [
-        "office",
-        "hotel",
-        "retail",
-        "commercial",
-        "business",
-        "conference",
-        "parking garage",
-        "restaurant",
-        "fitness",
-        "education",
-        "hospital",
-        "courthouse",
-        "communication",
-        "observation",
-        "government",
-        "civic",
-        "science",
-        "prison",
-        "library",
-        "museum",
-        "capitol",
-        "industrial",
-        "warehouse",
-        "telecom",
-        "broadcast",
-    ]
-    has_nonresidential = any(marker in text for marker in nonresidential_markers)
-    if residential and has_nonresidential:
-        return "Mixed use"
-    if residential:
-        return "Residential"
-    return "Public"
-
-
 def building_source_points(
-    city: str, city_row: pd.Series, building_master: pd.DataFrame
+    city: str, city_row: pd.Series, building_master: pd.DataFrame, point_layer: str
 ) -> pd.DataFrame:
-    """Read point locations and classifications from the same map-ready source layer."""
-    if city == "Guangzhou":
+    """Read point locations and completion dates from the map-ready source."""
+    if not point_layer:
         data = building_master[
             building_master.city_display.eq(city)
             & building_master.is_true_building.map(truthy)
@@ -234,16 +131,8 @@ def building_source_points(
             & data.lat.notna()
             & (data.year.isna() | data.year.le(2025))
         ].copy()
-        data["function"] = data.function_type.map(
-            {
-                "residential": "Residential",
-                "non_residential": "Public",
-                "mixed_use": "Mixed use",
-                "other_unknown": "Other/unknown",
-            }
-        ).fillna("Other/unknown")
     else:
-        path = SPATIAL_DIR / CITY_MAP_FILES[city]
+        path = SPATIAL_DIR / point_layer
         frame = gpd.read_file(path, encoding="latin1")
         if city in {"Beijing", "Tianjin"}:
             raw_year = frame.iloc[:, 2]
@@ -271,8 +160,7 @@ def building_source_points(
         year_num = year_num.loc[keep]
 
         if city == "Tianjin":
-            # Match the GIS point layer to the cleaned 328-building inventory;
-            # this also removes 24 source-layer records outside the study sample.
+            # Match point IDs to the cleaned building inventory.
             code_col = frame.columns[1]
             point_ids = frame[code_col].astype(str).str.extract(r"(\d{4})$")[0]
             city_rows = building_master[
@@ -289,11 +177,6 @@ def building_source_points(
                 .set_index("_id")
                 .completion_year.to_dict()
             )
-            id_to_function = (
-                city_rows.drop_duplicates("_id")
-                .set_index("_id")
-                .function_type.to_dict()
-            )
             point_ids_norm = (
                 pd.to_numeric(point_ids, errors="coerce").astype("Int64").astype(str)
             )
@@ -303,16 +186,6 @@ def building_source_points(
             year_num = pd.Series(
                 point_ids_norm.map(id_to_year).to_numpy(float), index=frame.index
             )
-            function_codes = point_ids_norm.map(id_to_function)
-            data_function = function_codes.map(
-                {
-                    "residential": "Residential",
-                    "non_residential": "Public",
-                    "mixed_use": "Mixed use",
-                    "other_unknown": "Other/unknown",
-                }
-            ).fillna("Other/unknown")
-
         if city in {"Los Angeles", "Toronto"}:
             # The source NAD83 UTM geometries use the same metric grid as WGS84 UTM
             # at this map scale; treating the coordinates as WGS84 avoids missing grids.
@@ -345,54 +218,6 @@ def building_source_points(
             index=frame.index,
         )
 
-        use_col = next(
-            (c for c in frame.columns if c.lower().startswith("buildingus")), None
-        )
-        if city in {"Beijing", "Tianjin"}:
-            use_col = frame.columns[-2]
-        elif city == "Guangzhou":
-            use_col = next(
-                (
-                    c
-                    for c in frame.columns
-                    if "ä½¿ç" in c or c.lower().startswith("use")
-                ),
-                None,
-            )
-        if city == "Tianjin":
-            data["function"] = data_function.to_numpy()
-        elif city == "Shanghai":
-            # The Shanghai point layer and cleaned inventory share the source building IDs.
-            ids = frame["BID"].astype(str).str.strip().str.lower()
-            city_rows = building_master[building_master.city_display.eq(city)].copy()
-            city_rows["_id"] = (
-                city_rows.building_id_raw.astype(str).str.strip().str.lower()
-            )
-            id_to_function = (
-                city_rows.drop_duplicates("_id")
-                .set_index("_id")
-                .function_type.to_dict()
-            )
-            mapped = ids.map(id_to_function)
-            data["function"] = (
-                mapped.map(
-                    {
-                        "residential": "Residential",
-                        "non_residential": "Public",
-                        "mixed_use": "Mixed use",
-                        "other_unknown": "Other/unknown",
-                    }
-                )
-                .fillna("Other/unknown")
-                .to_numpy()
-            )
-        elif use_col is not None:
-            data["function"] = (
-                frame[use_col].map(lambda x: function_from_use(x, city)).to_numpy()
-            )
-        else:
-            data["function"] = "Other/unknown"
-
     data = data[data.lon.between(-180, 180) & data.lat.between(-90, 90)].copy()
     wgs_to_mercator = Transformer.from_crs("EPSG:4326", "EPSG:3857", always_xy=True)
     px, py = wgs_to_mercator.transform(
@@ -413,7 +238,7 @@ def building_source_points(
     data["distance_km"] = np.asarray(metres) / 1000.0
     data["period"] = data.year.map(period_from_year)
     return data[
-        ["lon", "lat", "x_km", "y_km", "distance_km", "period", "function"]
+        ["lon", "lat", "x_km", "y_km", "distance_km", "period"]
     ].reset_index(drop=True)
 
 
@@ -557,15 +382,25 @@ def draw_city_density_inset(
 def build_figure3_city_maps() -> None:
     FIG.mkdir(parents=True, exist_ok=True)
     cities = pd.read_csv(CITY_FILE, encoding="utf-8-sig").set_index("city_display")
-    buildings = pd.read_csv(BUILDING_FILE, encoding="utf-8-sig")
+    buildings = pd.read_csv(BUILDING_FILE, encoding="utf-8-sig", low_memory=False)
+    panels = pd.read_csv(PANELS_FILE, keep_default_na=False)
+    if panels.empty or not panels.city.is_unique or not set(panels.city).issubset(cities.index):
+        raise ValueError("Figure 3 panels must identify distinct cities in the city master.")
+    groups = ("Global North", "Global South")
+    regions = panels.city.map(cities.global_group)
+    if set(regions) != set(groups):
+        raise ValueError("Figure 3 requires panels for both regions.")
+    orders = {group: panels.loc[regions.eq(group), "city"].tolist() for group in groups}
+
     mapped = {}
     basemaps = {}
     display_rows = []
-    for city in NORTH_ORDER + SOUTH_ORDER:
+    for panel in panels.itertuples(index=False):
+        city = panel.city
         city_row = cities.loc[city]
         if not truthy(city_row.center_verified):
             raise ValueError(f"Unverified centre for {city}")
-        data = building_source_points(city, city_row, buildings)
+        data = building_source_points(city, city_row, buildings, panel.point_layer)
         if data.empty:
             raise ValueError(f"No mapped records for {city}")
         mapped[city] = data
@@ -590,10 +425,16 @@ def build_figure3_city_maps() -> None:
         )
 
     fig = plt.figure(figsize=(13.2, 11.0), facecolor="white")
+    columns = min(5, max(map(len, orders.values())))
+    north_rows = math.ceil(len(orders[groups[0]]) / columns)
+    south_rows = math.ceil(len(orders[groups[1]]) / columns)
+    south_heading = north_rows + 1
+    last_map_row = south_heading + south_rows
+    height_ratios = [0.18, *([2.8] * north_rows), 0.23, *([2.8] * south_rows), 0.50]
     spec = fig.add_gridspec(
-        7,
-        5,
-        height_ratios=[0.18, 2.8, 2.8, 0.23, 2.8, 2.8, 0.50],
+        len(height_ratios),
+        columns,
+        height_ratios=height_ratios,
         left=0.028,
         right=0.994,
         top=0.986,
@@ -603,7 +444,7 @@ def build_figure3_city_maps() -> None:
     )
     for row, title, color in [
         (0, "Global North", REGION_COLORS["Global North"]),
-        (3, "Global South", REGION_COLORS["Global South"]),
+        (south_heading, "Global South", REGION_COLORS["Global South"]),
     ]:
         ax = fig.add_subplot(spec[row, :])
         ax.axis("off")
@@ -619,20 +460,21 @@ def build_figure3_city_maps() -> None:
             transform=ax.transAxes,
         )
 
-    def draw_group(order: list[str], rows: list[int]) -> None:
+    def draw_group(order: list[str], first_row: int) -> None:
         for i, city in enumerate(order):
-            row, col = rows[i // 5], i % 5
+            row, col = divmod(i, columns)
+            row += first_row
             map_ax = fig.add_subplot(spec[row, col])
             row_data = mapped[city]
             country = str(cities.loc[city, "country_region"])
             draw_city_map(map_ax, row_data, basemaps[city], f"{city} · {country}")
             group_color = REGION_COLORS[str(cities.loc[city, "global_group"])]
             draw_city_density_inset(
-                map_ax, row_data, 0.30, col == 0, group_color, distance_label=(row == 5)
+                map_ax, row_data, 0.30, col == 0, group_color, distance_label=(row == last_map_row)
             )
 
-    draw_group(NORTH_ORDER, [1, 2])
-    draw_group(SOUTH_ORDER, [4, 5])
+    draw_group(orders[groups[0]], 1)
+    draw_group(orders[groups[1]], south_heading + 1)
 
     period_handles = [
         Line2D(
@@ -667,7 +509,7 @@ def build_figure3_city_maps() -> None:
             label="Municipal reference",
         ),
     ]
-    legend_ax = fig.add_subplot(spec[6, :])
+    legend_ax = fig.add_subplot(spec[-1, :])
     legend_ax.axis("off")
     all_handles = period_handles + map_handles
     legend = legend_ax.legend(
@@ -693,13 +535,14 @@ def build_figure3_city_maps() -> None:
         text.set_fontsize(text.get_fontsize() * 1.06)
     for ext in ["png", "pdf", "svg"]:
         fig.savefig(
-            FIG / f"map22cities.{ext}", dpi=500, bbox_inches="tight", pad_inches=0.045
+            FIG / f"{MAP_STEM}.{ext}", dpi=500, bbox_inches="tight", pad_inches=0.045
         )
     pd.DataFrame(display_rows).to_csv(
         SUPTAB / "Figure3_map_display_windows.csv", index=False, encoding="utf-8-sig"
     )
     plt.close(fig)
-    print(f"Figure 3 written with {len(mapped)} city maps: {FIG / 'map22cities.pdf'}")
+    pdf_path = FIG / f"{MAP_STEM}.pdf"
+    print(f"Figure 3 written to {pdf_path}")
     for row in display_rows:
         print(
             f"{row['City']}: mapped {row['Mapped source buildings (n)']}; "

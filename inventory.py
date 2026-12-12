@@ -8,72 +8,21 @@ import geopandas as gpd
 import numpy as np
 import pandas as pd
 
+from input_paths import input_csv
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "results/inventory"
 RAW_NEW = ROOT / "inputs/buildings/skyscraperpage_city_records.csv"
-RAW_OLD = ROOT / "inputs/buildings/curated_original_22_buildings.csv"
+CURATED_INPUT = ROOT / "inputs/buildings"
 RAW_GUANGZHOU_CURRENT = ROOT / "inputs/buildings/guangzhou_current_inventory.xlsx"
 OLD_CENTER_DIR = ROOT / "inputs/city_centers"
 
 DATA = OUT / "data"
 CENTER_OVERRIDE_FILE = ROOT / "inputs/city_centers/city_center_overrides.csv"
 TABLES = OUT / "tables"
-for folder in (DATA, TABLES):
-    folder.mkdir(parents=True, exist_ok=True)
 
 CUTOFF_YEAR = 2025
 NEW_CITY_THRESHOLD = 30
-
-OLD22 = [
-    "Bangkok",
-    "Beijing",
-    "Chicago",
-    "Dubai",
-    "Guangzhou",
-    "Hong Kong",
-    "Istanbul",
-    "Jakarta",
-    "Kuala Lumpur",
-    "London",
-    "Los Angeles",
-    "Mumbai",
-    "New York",
-    "Paris",
-    "Seoul",
-    "Shanghai",
-    "Singapore",
-    "Sydney",
-    "São Paulo",
-    "Tianjin",
-    "Tokyo",
-    "Toronto",
-]
-
-OLD_COUNTRY = {
-    "Bangkok": "Thailand",
-    "Beijing": "China",
-    "Chicago": "United States",
-    "Dubai": "United Arab Emirates",
-    "Guangzhou": "China",
-    "Hong Kong": "China",
-    "Istanbul": "Turkey",
-    "Jakarta": "Indonesia",
-    "Kuala Lumpur": "Malaysia",
-    "London": "United Kingdom",
-    "Los Angeles": "United States",
-    "Mumbai": "India",
-    "New York": "United States",
-    "Paris": "France",
-    "Seoul": "South Korea",
-    "Shanghai": "China",
-    "Singapore": "Singapore",
-    "Sydney": "Australia",
-    "São Paulo": "Brazil",
-    "Tianjin": "China",
-    "Tokyo": "Japan",
-    "Toronto": "Canada",
-}
 
 # IMF World Economic Outlook (April 2024) advanced-economy classification.
 # Hong Kong and Macao are separate WEO economies even though the building
@@ -117,31 +66,6 @@ ADVANCED_ECONOMIES = {
 }
 ADVANCED_ECONOMY_CITY_OVERRIDES = {"Hong Kong", "Macau", "Macao"}
 WEO_UNCLASSIFIED_COUNTRIES = {"North Korea"}
-
-OLD_CENTER_FILES = {
-    "Bangkok": "曼谷政府.shp",
-    "Beijing": "北京政府.shp",
-    "Chicago": "芝加哥政府.shp",
-    "Dubai": "迪拜政府.shp",
-    "Guangzhou": "广州政府.shp",
-    "Hong Kong": "香港政府.shp",
-    "Istanbul": "伊斯坦布尔政府.shp",
-    "Jakarta": "雅加达政府.shp",
-    "Kuala Lumpur": "吉隆坡政府.shp",
-    "London": "伦敦政府.shp",
-    "Los Angeles": "洛杉矶政府.shp",
-    "Mumbai": "孟买政府.shp",
-    "New York": "纽约政府.shp",
-    "Paris": "巴黎政府.shp",
-    "Seoul": "首尔政府.shp",
-    "Shanghai": "上海市政府.shp",
-    "Singapore": "新加坡政府.shp",
-    "Sydney": "悉尼政府.shp",
-    "São Paulo": "圣保罗政府.shp",
-    "Tianjin": "天津政府.shp",
-    "Tokyo": "东京政府.shp",
-    "Toronto": "多伦多政府.shp",
-}
 
 DISPLAY_ALIASES = {
     "Mexico": "Mexico City",
@@ -445,18 +369,18 @@ def prepare_new() -> tuple[pd.DataFrame, pd.DataFrame]:
     return dedup, raw
 
 
-def prepare_old() -> pd.DataFrame:
-    old = pd.read_csv(RAW_OLD)
+def prepare_old(curated: pd.DataFrame) -> pd.DataFrame:
+    path = input_csv(CURATED_INPUT, "curated_buildings.csv", "curated_original_*_buildings.csv")
+    old = pd.read_csv(path)
     old = old[
-        old["city"].isin(OLD22) & old["is_in_analysis_stock"].fillna(False).astype(bool)
+        old["city"].isin(curated.index) & old["is_in_analysis_stock"].fillna(False).astype(bool)
     ].copy()
     # Use the city workbook for Guangzhou and keep one row per building.
     old = old.loc[old["city"].ne("Guangzhou")].copy()
     gz = pd.read_excel(RAW_GUANGZHOU_CURRENT, sheet_name="wgs_point_0624")
-    if len(gz) != 1050 or gz["建筑唯"].nunique() != 1050:
-        raise ValueError(
-            "The current Guangzhou workbook must contain 1,050 unique building IDs"
-        )
+    ids = gz["建筑唯"]
+    if ids.empty or ids.isna().any() or not ids.is_unique:
+        raise ValueError("Each Guangzhou workbook record requires a unique building ID.")
     if not gz["建筑状"].astype(str).str.strip().eq("已建成").all():
         raise ValueError(
             "The current Guangzhou workbook contains records not marked completed"
@@ -521,7 +445,8 @@ def prepare_old() -> pd.DataFrame:
     # The curated source's building_id field contains a display name and is not
     # unique for repeated tower names. Source row is the stable record key.
     old["building_uid"] = (
-        "OLD22_"
+        old["city"].map(curated.id_prefix)
+        + "_"
         + old["city"].map(norm_text).str.upper()
         + "_ROW_"
         + pd.to_numeric(old["source_row"], errors="coerce")
@@ -551,10 +476,10 @@ def prepare_old() -> pd.DataFrame:
     old["function_type"] = old.apply(
         lambda r: classify_function(r["function_raw"], r["function_type"]), axis=1
     )
-    old["source_cohort"] = "original22"
+    old["source_cohort"] = old["city"].map(curated.source_cohort)
     old["city_unit"] = old["city"]
     old["city_display"] = old["city"]
-    old["country_std"] = old["city"].map(OLD_COUNTRY)
+    old["country_std"] = old["city"].map(curated.country)
     old["global_group"] = old.apply(
         lambda r: group_for_city(r["country_std"], r["city_display"]), axis=1
     )
@@ -575,14 +500,14 @@ def prepare_old() -> pd.DataFrame:
     return old
 
 
-def build_centers(new: pd.DataFrame, old: pd.DataFrame) -> pd.DataFrame:
+def build_centers(new: pd.DataFrame, curated: pd.DataFrame) -> pd.DataFrame:
     rows = []
     if CENTER_OVERRIDE_FILE.exists():
         overrides = pd.read_csv(CENTER_OVERRIDE_FILE)
         override_lookup = overrides.set_index("city")
     else:
         override_lookup = pd.DataFrame().set_index(pd.Index([], name="city"))
-    for city, filename in OLD_CENTER_FILES.items():
+    for city, filename in curated.center_layer.items():
         path = OLD_CENTER_DIR / filename
         point = gpd.read_file(path).to_crs(4326).geometry.iloc[0]
         rows.append(
@@ -704,7 +629,7 @@ def assemble_master(new: pd.DataFrame, old: pd.DataFrame, centers: pd.DataFrame)
 
     # The current Guangzhou workbook provides point coordinates. Derive its
     # building-to-centre distances from the same verified government centre
-    # used for the other original-22 cities.
+    # used for the other cities in the curated inventory.
     if "lat_num" in old and "lon_num" in old:
         for city, group in old.groupby("city_unit"):
             if city not in center_lookup.index or not bool(
@@ -792,18 +717,19 @@ def build_city_table(
     new: pd.DataFrame,
     centers: pd.DataFrame,
     new_included: set[str],
+    curated: pd.DataFrame,
 ) -> pd.DataFrame:
     # Include all candidate administrative cities in the audit, even if below threshold.
-    candidates = sorted(set(OLD22) | set(new["city_unit"].dropna().astype(str)))
+    candidates = sorted(set(curated.index) | set(new["city_unit"].dropna().astype(str)))
     records = []
     center_lookup = centers.set_index("city")
     for city in candidates:
-        cohort = "original22" if city in OLD22 else "new"
+        cohort = curated.source_cohort.get(city, "new")
         city_all = audit[audit["city_unit"].eq(city)]
         city_master = master[master["city_unit"].eq(city)]
         raw_n = len(city_all)
         true_n = int(city_all["is_true_building"].fillna(False).sum())
-        include = city in OLD22 or city in new_included
+        include = city in curated.index or city in new_included
         if include:
             reason = ""
         elif true_n == NEW_CITY_THRESHOLD:
@@ -812,7 +738,7 @@ def build_city_table(
             reason = "30_or_fewer_true_buildings_after_cleaning"
         else:
             reason = "excluded_by_city_control_rule"
-        country = OLD_COUNTRY.get(city)
+        country = curated.country.get(city)
         if country is None and len(city_all):
             country = str(city_all["country_std"].dropna().iloc[0])
         group = group_for_city(country, city) if country else ""
@@ -860,7 +786,7 @@ def build_city_table(
                 "include_figure1": include,
                 "include_figure2": fig2,
                 "include_figure3": include,
-                "include_figure4": city in OLD22,
+                "include_figure4": city in curated.index,
                 "figure2_exclusion_reason": ""
                 if fig2
                 else (
@@ -928,11 +854,16 @@ def build_first_audit(audit: pd.DataFrame, master: pd.DataFrame) -> pd.DataFrame
 
 
 def main():
+    for folder in (DATA, TABLES):
+        folder.mkdir(parents=True, exist_ok=True)
     new, raw_audit = prepare_new()
-    old = prepare_old()
-    centers = build_centers(new, old)
+    curated = pd.read_csv(CURATED_INPUT / "curated_city_sources.csv").set_index(
+        "city", verify_integrity=True
+    )
+    old = prepare_old(curated)
+    centers = build_centers(new, curated)
     master, audit, new_included = assemble_master(new, old, centers)
-    cities = build_city_table(master, audit, new, centers, new_included)
+    cities = build_city_table(master, audit, new, centers, new_included, curated)
     main_cities = cities.loc[cities["include_main_sample"]].copy()
     group_audit = main_cities[
         ["city", "city_display", "country_region", "global_group"]

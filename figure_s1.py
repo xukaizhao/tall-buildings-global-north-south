@@ -129,7 +129,7 @@ def build_s1(points, world):
     )
     fig.canvas.draw()
     assert not ax.xaxis.label.get_window_extent().overlaps(legend.get_window_extent())
-    assert sum(len(c.get_offsets()) for c in ax.collections[1:]) == 149
+    assert sum(len(c.get_offsets()) for c in ax.collections[1:]) == len(points)
     return exports(fig, S1)
 
 

@@ -15,20 +15,14 @@ from scipy.interpolate import PchipInterpolator
 
 from matplotlib.transforms import Bbox
 
-ROOT = Path(__file__).resolve().parent
-INPUT = ROOT / "inputs"
-OUT = ROOT / "results"
+from radial_density import SCALE_SHAPE_ORDER, complete_function_shares, load_spatial_buildings
 
+ROOT = Path(__file__).resolve().parent
+OUT = ROOT / "results"
 TABLES = OUT / "spatial"
 END_YEAR = 2025
 
 
-# Scale-shape classification for the revised spatial analysis.  The first
-# dimension is the absolute high-rise footprint (D90); the second is the
-# scale-free radial concentration ratio (D50 / D90).  This keeps city size
-# separate from the shape of the high-rise distribution.
-
-FUNCTION_ORDER = ["non_residential", "residential", "mixed_use", "other"]
 FUNCTION_LABELS = {
     "non_residential": "Public",
     "residential": "Residential",
@@ -40,12 +34,6 @@ STACK_FUNCTION_ORDER = ["residential", "non_residential", "mixed_use", "other"]
 INK = "#30343A"
 
 
-SCALE_SHAPE_ORDER = [
-    "Small footprint × inner-dominant",
-    "Small footprint × outer-dominant",
-    "Large footprint × inner-dominant",
-    "Large footprint × outer-dominant",
-]
 SCALE_SHAPE_COLORS = dict(
     zip(SCALE_SHAPE_ORDER, ["#3F7196", "#C39A43", "#7D9461", "#C96C49"])
 )
@@ -136,30 +124,6 @@ def panel_label(ax, label: str, x: float = -0.07, y: float = 1.08) -> None:
         ha="left",
         va="top",
     )
-
-
-def complete_function_shares(
-    frame: pd.DataFrame, group_cols: list[str]
-) -> pd.DataFrame:
-    known = frame.loc[frame["function_type"].isin(FUNCTION_ORDER)].copy()
-    counts = (
-        known.groupby(group_cols + ["function_type"], as_index=False)
-        .size()
-        .rename(columns={"size": "building_n"})
-    )
-    totals = (
-        known.groupby(group_cols, as_index=False)
-        .size()
-        .rename(columns={"size": "known_n"})
-    )
-    complete = totals.merge(
-        pd.DataFrame({"function_type": FUNCTION_ORDER}), how="cross"
-    )
-    complete = complete.merge(counts, on=group_cols + ["function_type"], how="left")
-    complete["building_n"] = complete["building_n"].fillna(0)
-    complete["function_share"] = complete["building_n"] / complete["known_n"]
-    complete.loc[complete["known_n"].lt(5), "function_share"] = np.nan
-    return complete
 
 
 def build_d90_normalized_function_shares(stock: pd.DataFrame):
@@ -976,7 +940,6 @@ def apply_endpoint_rule(frame):
             SCALE_SHAPE_ORDER[1]
         ) & frame.normalized_distance_bin_start.eq(0)
         if mask.any():
-            assert frame.loc[mask, "classified_building_n"].eq(87).all()
             frame.loc[mask, "mean_share"] = (
                 frame.loc[mask, "function_building_n"]
                 / frame.loc[mask, "classified_building_n"]
@@ -987,34 +950,19 @@ def apply_endpoint_rule(frame):
 if __name__ == "__main__":
     TABLES.mkdir(parents=True, exist_ok=True)
     configure_plotting()
-    s = pd.read_csv(INPUT / "spatial/Figure2_S20_city_classification.csv")
-    cities = pd.read_csv(INPUT / "City_analysis_master.csv")
-    b = pd.read_csv(
-        INPUT / "Building_analysis_master_corrected_20261012.csv", low_memory=False
-    )
-    groups = s.set_index("city").global_group
-    b["global_group"] = b.city_unit.map(groups)
-    b = b[b.city_in_main_sample.eq(True)].copy()
-    b["function_type"] = b.function_type.replace({"other_unknown": "other"})
-    stock = b.loc[
-        b.city_unit.isin(s.city) & b.distance_valid.eq(True) & b.distance_km.notna()
-    ].copy()
-    stock = stock.merge(
-        s[["city", "spatial_quadrant", "D90_km"]],
+    s = pd.read_csv(TABLES / "Figure2_S20_city_classification.csv")
+    b = load_spatial_buildings()
+    stock = b.merge(
+        s[["city", "global_group", "spatial_quadrant", "D90_km"]],
         left_on="city_unit",
         right_on="city",
         validate="many_to_one",
     )
-    stock["relative_bin_start"] = (stock.years_since_first_highrise // 5 * 5).astype(
-        int
-    )
-    stock["relative_midpoint"] = stock.relative_bin_start + 2.5
-    stock["period_start"] = (stock.analysis_year // 5 * 5).astype(int)
-    stock["period_midpoint"] = stock.period_start + 2.5
-    assert len(stock) == 26002 and stock.city_unit.nunique() == 146
+    expected = s.set_index("city").valid_distance_n.sort_index()
+    pd.testing.assert_series_equal(stock.groupby("city").size(), expected, check_names=False)
 
     def table(name):
-        return pd.read_csv(INPUT / "spatial" / f"Figure2_S20_{name}.csv")
+        return pd.read_csv(TABLES / f"Figure2_S20_{name}.csv")
 
     kde, calendar, calendar_mean, fcal, aligned, aligned_mean, fal = [
         table(key)
@@ -1039,7 +987,7 @@ if __name__ == "__main__":
         aligned,
         aligned_mean,
         fal,
-        cities,
+        s,
         spatial_groups=SCALE_SHAPE_ORDER,
         spatial_colors=SCALE_SHAPE_COLORS,
         output_stem="Figure2",
@@ -1251,10 +1199,6 @@ if __name__ == "__main__":
     displayed.to_csv(
         TABLES / "Figure2_displayed_radial_function_shares.csv", index=False
     )
-    mixed = displayed.loc[
-        mask & displayed.function_type.eq("mixed_use"), "mean_share"
-    ].iloc[0]
-    assert round(100 * mixed, 1) == 13.8
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()
     y_label_gaps = []

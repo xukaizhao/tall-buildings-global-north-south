@@ -249,7 +249,7 @@ def common_predictor_summary(
 
 
 def plot_common_predictor_summary(ax, table: pd.DataFrame, color: str) -> None:
-    """Preserve house style; leave gaps at changes in contributing cities."""
+    """Draw supported cohorts with gaps where the contributing cities change."""
     for _, run in table.groupby("cohort_run", sort=False):
         if len(run) < 2 or not bool(run.displayed.iloc[0]):
             continue
@@ -496,7 +496,7 @@ def build_figure4(
                     "selected_model_bic": float(r.bic),
                     "delta_bic_to_next_candidate": bic_gap,
                     "r_squared_on_annual_fit_series": float(r.r2),
-                    "model_selected_by": "minimum BIC among eligible candidate curves",
+                    "model_selected_by": "model recorded in the selected-fits input",
                 }
             )
 

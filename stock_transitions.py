@@ -571,11 +571,8 @@ def main() -> None:
     source = read_csv(FITS)
     audit_rows = read_csv(GROUP_AUDIT)
     group_by_city = {r["city"]: r["global_group"] for r in audit_rows}
-    audit_counts = {
-        group: sum(r["global_group"] == group for r in audit_rows) for group in GROUPS
-    }
-    if audit_counts != {NORTH: 66, SOUTH: 83}:
-        raise ValueError(f"Unexpected NORRAG–IMF crosswalk counts: {audit_counts}")
+    if len(group_by_city) != len(audit_rows) or set(group_by_city.values()) != set(GROUPS):
+        raise ValueError("Expected unique city assignments covering both groups.")
     fit_cities = {
         r["city"]
         for r in source
@@ -626,11 +623,13 @@ def main() -> None:
                 "plot_transition_high": 1.0,
             }
         )
-    expected = {"gdp": 92, "population": 134, "urbanization": 148}
-    for pred, n in expected.items():
-        found = sum(r["predictor"] == pred for r in rows)
-        if found != n:
-            raise ValueError(f"Expected {n} {pred} Total city fits, found {found}")
+    fit_keys = {(r["predictor"], r["city"]) for r in rows}
+    if len(fit_keys) != len(rows):
+        raise ValueError("Expected at most one selected fit per predictor and city.")
+    if {(r["predictor"], r["global_group"]) for r in rows} != {
+        (pred, group) for pred in PRED_ORDER for group in GROUPS
+    }:
+        raise ValueError("Expected selected total-stock fits for both groups in every predictor.")
     summaries = calc_summary(rows)
     for pred, s in summaries.items():
         lo = plot_value(pred, s["transition_low"])

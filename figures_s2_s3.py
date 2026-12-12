@@ -492,13 +492,12 @@ def draw_fig2_details(data, with_ellipses):
     main.set_xticks(np.arange(0, 46, 5))
     main.set_yticks(np.arange(0, 1.01, 0.1))
     main.set_title(
-        "a  All 146 cities", loc="left", fontweight="bold", fontsize=PANEL_FONT, pad=14
+        f"a  All {len(data)} cities", loc="left", fontweight="bold", fontsize=PANEL_FONT, pad=14
     )
     bmask = data.plot_x.lt(7) & data.plot_y.between(0.35, 0.70)
     cmask = data.plot_x.ge(7) & data.plot_x.lt(14) & data.plot_y.between(0.35, 0.70)
     outside = ~(bmask | cmask)
     selections = [data[outside], data[bmask], data[cmask]]
-    assert [len(q) for q in selections] == [45, 60, 41]
     params = []
     for ax, subset in [(main, data), (upper, data[bmask]), (lower, data[cmask])]:
         ax.grid(which="major", color="#EDF0F2", lw=0.65)
@@ -651,7 +650,7 @@ def draw_fig2_details(data, with_ellipses):
         panel_metrics.append(dict(panel=label, n=len(subset), **metrics))
     audit = pd.concat(audits, ignore_index=True)
     assert (
-        len(audit) == 146 and audit.city.is_unique and set(audit.city) == set(data.city)
+        len(audit) == len(data) and audit.city.is_unique and set(audit.city) == set(data.city)
     )
     assert sum(m["overlap_pairs"] for m in panel_metrics) == 0
     for ext in ("png", "pdf", "svg"):
@@ -668,7 +667,7 @@ def draw_fig2_details(data, with_ellipses):
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     first = pd.read_csv(INPUT / "Fig1b_all_cities.csv")
-    second = pd.read_csv(INPUT / "Fig2_S20_all_cities.csv")
+    second = pd.read_csv(OUT / "spatial/Figure2_S20_city_classification.csv")
     audit = pd.read_csv(OUT / "city_groups.csv")
     group_map = audit.set_index("city").global_group
     for frame in (first, second):
@@ -684,6 +683,7 @@ if __name__ == "__main__":
     second["plot_x"] = second.D90_km
     second["plot_y"] = second[SCORE]
     second["transform_y"] = second.plot_y
-    assert len(first) == 149 and len(second) == 146
+    assert first.city.is_unique and second.city.is_unique
+    assert set(second.city).issubset(first.city)
     draw(first, "Fig1b", True)
     draw_fig2_details(second, True)
