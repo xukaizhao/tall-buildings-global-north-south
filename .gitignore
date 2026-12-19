@@ -1,6 +1,9 @@
-# Only code and repository documentation are tracked.
+# Track only source code, repository documentation and the fictional demo inputs.
 *
 !/.gitignore
 !/README.md
+!/LICENSE
 !/requirements.txt
 !/*.py
+!/demo_distances.csv
+!/demo_city_year.csv

@@ -29,7 +29,7 @@ COLORS = {
 }
 N, S = "Global North", "Global South"
 SCORE = "inner_outer_mean_score_20"
-DISPLAY = {"Mexico": "Mexico City", "Panama": "Panama City", "Cixi": "Ningbo"}
+DISPLAY = {"Mexico": "Mexico City", "Panama": "Panama City"}
 FONT = 12.4
 TICK_FONT = 19.5
 AXIS_FONT = 25.5

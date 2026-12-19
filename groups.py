@@ -95,6 +95,8 @@ IMF_ADVANCED_SPECIAL_CITIES = {"Hong Kong", "Macau"}
 
 def build_norrag_imf_crosswalk(source: pd.DataFrame) -> pd.DataFrame:
     audit = source.copy()
+    if "city_display" in audit:
+        audit.loc[audit.city.eq("Cixi"), "city_display"] = "Cixi"
     audit["norrag_global_north"] = audit["country_std"].isin(NORRAG_NORTH)
     audit["imf_weo_april_2026_advanced"] = audit["country_std"].isin(
         IMF_ADVANCED_2026

@@ -37,7 +37,6 @@ SOUTH = "Global South"
 GROUPS = (NORTH, SOUTH)
 GROUP_COLOR = {NORTH: "#3476A8", SOUTH: "#C9474D"}
 PRED_ORDER = ("gdp", "population", "urbanization")
-DISPLAY_ALIAS = {"Cixi": "Ningbo"}
 
 
 def read_csv(path: Path) -> list[dict[str, str]]:
@@ -606,7 +605,7 @@ def main() -> None:
             {
                 "predictor": pred,
                 "city": src["city"],
-                "city_display": DISPLAY_ALIAS.get(src["city"], src["city"]),
+                "city_display": src["city"],
                 "country": src["country_std"],
                 "global_group": src["global_group"],
                 "selected_model": src["selected_model"],

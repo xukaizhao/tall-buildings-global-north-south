@@ -362,7 +362,7 @@ def _draw_radial_stack(
 
 
 def draw_d90_normalized_function_stack(ax, frame, *args, **kwargs):
-    return _draw_radial_stack(ax, apply_endpoint_rule(frame), *args, **kwargs)
+    return _draw_radial_stack(ax, frame, *args, **kwargs)
 
 
 def plot_figure2(
@@ -933,20 +933,6 @@ def encoding_legend():
     return handles
 
 
-def apply_endpoint_rule(frame):
-    frame = frame.copy()
-    if "spatial_quadrant" in frame:
-        mask = frame.spatial_quadrant.eq(
-            SCALE_SHAPE_ORDER[1]
-        ) & frame.normalized_distance_bin_start.eq(0)
-        if mask.any():
-            frame.loc[mask, "mean_share"] = (
-                frame.loc[mask, "function_building_n"]
-                / frame.loc[mask, "classified_building_n"]
-            )
-    return frame
-
-
 if __name__ == "__main__":
     TABLES.mkdir(parents=True, exist_ok=True)
     configure_plotting()
@@ -1190,12 +1176,8 @@ if __name__ == "__main__":
     for legend in fig.legends:
         box = legend.get_bbox_to_anchor().transformed(fig.transFigure.inverted())
         legend.set_bbox_to_anchor((box.x0, 0.012), transform=fig.transFigure)
-    displayed = apply_endpoint_rule(build_d90_normalized_function_shares(stock)[2])
+    displayed = build_d90_normalized_function_shares(stock)[2]
     displayed["aggregation"] = "equal_city_mean"
-    mask = displayed.spatial_quadrant.eq(
-        SCALE_SHAPE_ORDER[1]
-    ) & displayed.normalized_distance_bin_start.eq(0)
-    displayed.loc[mask, "aggregation"] = "building_weighted"
     displayed.to_csv(
         TABLES / "Figure2_displayed_radial_function_shares.csv", index=False
     )
